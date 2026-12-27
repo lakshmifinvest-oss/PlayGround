@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Nightshift</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#090b12;color:#fff;font-family:Inter,ui-sans-serif,system-ui,-apple-system,sans-serif}
+#app{position:relative;width:100%;height:100%;min-height:520px;background:linear-gradient(135deg,#11172a,#080a10 70%)}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hud{position:absolute;inset:0;pointer-events:none;padding:24px 28px}
+.brand{position:absolute;top:26px;left:32px;font-weight:900;font-style:italic;font-size:20px;letter-spacing:.12em;text-shadow:0 2px 12px #000}.brand b{color:#ffcf38}
+.stats{position:absolute;top:20px;right:28px;text-align:right}.label{font-size:10px;font-weight:800;letter-spacing:.22em;color:#9aa2b5}.score{font-size:28px;font-weight:900;font-variant-numeric:tabular-nums}.best{margin-top:4px;font-size:11px;color:#aab1c1}
+.speedbox{position:absolute;left:50%;bottom:28px;transform:translateX(-50%);width:190px;text-align:center}.speednum{font-size:34px;font-weight:950;font-style:italic;line-height:1}.speedunit{font-size:9px;letter-spacing:.25em;color:#aab1c1}.speedbar{height:4px;margin-top:10px;background:#242936;border-radius:99px;overflow:hidden}.speedbar i{display:block;height:100%;width:45%;background:#ffcf38;box-shadow:0 0 12px #ffcf38;transition:.15s}
+.panel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,calc(100% - 40px));text-align:center;background:rgba(9,11,18,.82);border:1px solid rgba(255,255,255,.12);border-radius:18px;padding:38px 28px 30px;backdrop-filter:blur(14px);box-shadow:0 24px 80px rgba(0,0,0,.55);pointer-events:auto}.panel.hidden{display:none}.eyebrow{color:#ffcf38;font-size:11px;font-weight:900;letter-spacing:.26em}.panel h1{margin:8px 0 8px;font-size:52px;line-height:.95;font-style:italic;text-transform:uppercase}.panel p{margin:0 auto 24px;color:#adb4c4;line-height:1.6;font-size:14px}.btn{border:0;border-radius:8px;background:#ffcf38;color:#17130a;font-weight:950;padding:15px 24px;font-size:13px;letter-spacing:.12em;cursor:pointer;box-shadow:0 8px 30px rgba(255,207,56,.18)}.btn:active{transform:translateY(1px)}
+.controls{position:absolute;left:0;right:0;bottom:24px;display:none;justify-content:space-between;padding:0 24px;pointer-events:none}.control{width:68px;height:68px;border:1px solid rgba(255,255,255,.16);border-radius:50%;background:rgba(12,15,24,.72);color:#fff;font-size:28px;pointer-events:auto;touch-action:none}.control.left{margin-right:auto}.control.right{margin-left:auto}
+.pause{position:absolute;right:28px;top:74px;width:38px;height:38px;border:1px solid rgba(255,255,255,.12);border-radius:50%;background:rgba(12,15,24,.65);color:#fff;pointer-events:auto;cursor:pointer}
+@media(max-width:700px){.hud{padding:16px}.brand{top:17px;left:16px;font-size:15px}.stats{top:14px;right:16px}.score{font-size:22px}.pause{right:16px;top:56px}.speedbox{bottom:105px}.controls{display:flex}.panel h1{font-size:43px}.hud.mobilehide{display:none}}
+</style></head>
+<body><div id="app">
+<canvas id="game"></canvas>
+<div class="hud" id="hud"><div class="brand">NIGHT<b>SHIFT</b></div><div class="stats"><div class="label">DISTANCE</div><div class="score" id="score">0000 m</div><div class="best">BEST <span id="best">0</span> m</div></div><button class="pause" id="pause" aria-label="Pause">Ⅱ</button><div class="speedbox"><div class="speednum" id="speed">124</div><div class="speedunit">KM/H</div><div class="speedbar"><i id="speedbar"></i></div></div><div class="controls"><button class="control left" id="left" aria-label="Left">‹</button><button class="control right" id="right" aria-label="Right">›</button></div></div>
+<div class="panel" id="panel"><div class="eyebrow">MIDNIGHT CIRCUIT</div><h1 id="title">Nightshift</h1><p id="desc">Thread the highway. Dodge traffic.<br>How far can you go?</p><button class="btn" id="start">START ENGINE</button></div>
+</div>
+<script>
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');let W,H,dpr;
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}addEventListener('resize',resize);resize();
+const scoreEl=document.getElementById('score'),bestEl=document.getElementById('best'),speedEl=document.getElementById('speed'),bar=document.getElementById('speedbar'),panel=document.getElementById('panel'),title=document.getElementById('title'),desc=document.getElementById('desc'),start=document.getElementById('start');
+let best=+(localStorage.nightshiftBest||0);bestEl.textContent=best;
+let state='menu',roadOffset=0,distance=0,speed=124,steer=0,keys={},cars=[],particles=[],shake=0;
+const player={x:0,y:0,w:58,h:106};
+function reset(){distance=0;speed=124;steer=0;cars=[];particles=[];roadOffset=0;player.x=0;player.y=H*0.72;state='playing';panel.classList.add('hidden')}
+function roadBounds(y){const t=(y/H);const top=W*0.28,bottom=W*0.12;const half=(top+(bottom-top)*(1-t))*0.62;return {left:W/2-half,right:W/2+half,half}}
+function drawCar(x,y,w,h,color,player=false){ctx.save();ctx.translate(x,y);if(player&&steer){ctx.rotate(steer*.025)}ctx.shadowBlur=player?22:10;ctx.shadowColor=player?'rgba(255,207,56,.35)':'rgba(0,0,0,.8)';ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(-w*.42,h*.5);ctx.lineTo(-w*.5,-h*.18);ctx.lineTo(-w*.28,-h*.5);ctx.lineTo(w*.28,-h*.5);ctx.lineTo(w*.5,-h*.18);ctx.lineTo(w*.42,h*.5);ctx.closePath();ctx.fill();ctx.shadowBlur=0;ctx.fillStyle='rgba(10,14,24,.92)';ctx.beginPath();ctx.moveTo(-w*.25,-h*.28);ctx.lineTo(w*.25,-h*.28);ctx.lineTo(w*.34,-h*.02);ctx.lineTo(-w*.34,-h*.02);ctx.closePath();ctx.fill();ctx.fillStyle='rgba(180,220,255,.35)';ctx.fillRect(-w*.29,-h*.24,w*.58,h*.05);ctx.fillStyle=player?'#ffcf38':'#ff3348';ctx.fillRect(-w*.36,h*.38,w*.18,h*.07);ctx.fillRect(w*.18,h*.38,w*.18,h*.07);ctx.fillStyle='rgba(255,255,255,.75)';ctx.fillRect(-w*.34,-h*.43,w*.12,h*.05);ctx.fillRect(w*.22,-h*.43,w*.12,h*.05);ctx.restore()}
+function spawn(){const rb=roadBounds(H*.25),lane=[-.56,-.28,0,.28,.56][Math.floor(Math.random()*5)];const colors=['#e94b55','#3d82c9','#d7dde8','#7d55c7','#38a7a1'];cars.push({x:W/2+lane*rb.half,y:-150,w:48,h:86,color:colors[Math.floor(Math.random()*colors.length)],speed:.45+Math.random()*.25})}
+function update(dt){if(state!== 'playing')return;distance+=speed*dt*.018;speed=Math.min(176,124+distance*.012);roadOffset=(roadOffset+speed*dt*1.7)%(70);
+let target=0;if(keys.ArrowLeft||keys.a||keys.touchLeft)target=-1;if(keys.ArrowRight||keys.d||keys.touchRight)target=1;steer+=(target-steer)*Math.min(1,dt*7);const rb=roadBounds(H*.72);player.x+=steer*260*dt;const limit=rb.half*.86;player.x=Math.max(-limit,Math.min(limit,player.x));
+if(Math.random()<dt*(.65+speed/260)){spawn()}
+for(let i=cars.length-1;i>=0;i--){let c=cars[i];c.y+=speed*dt*(.72-c.speed*.12);const perspective=.55+(c.y/H)*.65;c.x*=.999;
+if(c.y>H+120){cars.splice(i,1);continue}
+const px=W/2+player.x,py=player.y;const dx=c.x-W/2,scaledX=W/2+dx*(.7+c.y/H*.3);if(Math.abs(px-scaledX)<(player.w+c.w*.75)/2&&Math.abs(py-c.y)<(player.h+c.h*.7)/2)crash();}
+scoreEl.textContent=Math.floor(distance).toString().padStart(4,'0')+' m';speedEl.textContent=Math.round(speed);bar.style.width=(speed/176*100)+'%';}
+function crash(){state='over';shake=14;const final=Math.floor(distance);if(final>best){best=final;localStorage.nightshiftBest=best;bestEl.textContent=best}title.textContent='Wrecked';desc.innerHTML='You covered <b>'+final+' meters</b>.<br>Push for a longer run.';start.textContent='RACE AGAIN';panel.classList.remove('hidden')}
+function draw(){ctx.clearRect(0,0,W,H);ctx.fillStyle='#090b12';ctx.fillRect(0,0,W,H);ctx.fillStyle='#101527';ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(W*.5,0);ctx.lineTo(W*.5,H);ctx.lineTo(0,H);ctx.fill();ctx.fillStyle='#171a22';ctx.beginPath();ctx.moveTo(W*.5,0);ctx.lineTo(W,0);ctx.lineTo(W,H);ctx.lineTo(W*.5,H);ctx.fill();const horizon=H*.16;
+for(let i=0;i<18;i++){let y=horizon+i*i*1.15;ctx.fillStyle=i%2?'#11151d':'#0d1017';ctx.fillRect(0,y,W/48,Math.max(3,i*3))}
+// road
+ctx.beginPath();ctx.moveTo(W/2-W*.045,horizon);ctx.lineTo(W/2-W*.24,H);ctx.lineTo(W/2+W*.24,H);ctx.lineTo(W/2+W*.045,horizon);ctx.closePath();ctx.fillStyle='#242731';ctx.fill();ctx.strokeStyle='#ffcf38';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(W/2-W*.045,horizon);ctx.lineTo(W/2-W*.24,H);ctx.moveTo(W/2+W*.045,horizon);ctx.lineTo(W/2+W*.24,H);ctx.stroke();
+// road lane streaks
+ctx.strokeStyle='rgba(220,225,232,.24)';ctx.lineWidth=3;for(let lane=-.5;lane<=.5;lane+=.5){ctx.beginPath();for(let y=horizon;y<H+50;y+=14){let t=(y-horizon)/(H-horizon),spread=W*.045+W*.195*t,x=W/2+lane*spread*2;ctx.moveTo(x,y);ctx.lineTo(x,y+28)}ctx.stroke()}
+// side posts
+for(let y=-roadOffset;y<H;y+=70){const t=Math.max(0,y/H);const spread=W*.045+W*.195*t;for(const s of [-1,1]){ctx.fillStyle='#ffcf38';ctx.fillRect(W/2+s*(spread+18)-2,y,4,12)}}
+// cars sorted far to near
+cars.sort((a,b)=>a.y-b.y).forEach(c=>{const scale=.45+c.y/H*.7;const x=W/2+(c.x-W/2)*(.7+c.y/H*.3);drawCar(x,c.y,c.w*scale,c.h*scale,c.color,false)});
+if(state==='playing'||state==='over'||state==='paused'){const px=W/2+player.x+(shake?((Math.random()-.5)*shake):0);drawCar(px,player.y,player.w,player.h,'#f1bd28',true)}shake*=.85;
+}
+let last=performance.now();function loop(now){const dt=Math.min(.033,(now-last)/1000);last=now;update(dt);draw();requestAnimationFrame(loop)}requestAnimationFrame(loop);
+addEventListener('keydown',e=>{keys[e.key.toLower]=true;if(['ArrowLeft','ArrowRight',' '].includes(e.key))e.preventEvent;if(e.key===' '&&state==='playing')pause()});addEventListener('keyup',e=>keys[e.key.toLower]=false);
+function bind(id,key){const el=document.getElementById(id);el.addEventListener('pointerdown',e=>{e.preventDefault();keys[key]=true;el.setPointerCapture(e.pointerId)});el.addEventListener('pointerup',()=>keys[key]=false);el.addEventListener('pointercancel',()=>keys[key]=false)}bind('left','touchLeft');bind('right','touchRight');
+start.onclick=()=>reset();function pause(){if(state==='playing'){state='paused';title.textContent='Paused';desc.innerHTML='Take a breath.<br>The highway can wait.';start.textContent='RESUME';panel.classList.remove('hidden')}else if(state==='paused'){state='playing';panel.classList.add('hidden')}}document.getElementById('pause').onclick=pause;
+</script></body></html>
